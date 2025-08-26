@@ -502,7 +502,7 @@ class Frame_ClassList(BaseFrame):
                     if srg_cls:
                         srg_field = self.master.srg_file_obj.findfield(srg_cls,obj.raw_name)
                         if srg_field:
-                            self.text_selected.insert('end',f'SRGClassName: {srg_cls['srg']}\nSRGFieldName: {srg_field}\n','plaintext')
+                            self.text_selected.insert('end',f'SRGClassName: {srg_cls['srg']}\nSRGMethodName: {srg_field}\n','plaintext')
                 self.text_selected.insert('end',f'Descriptor: {field.descriptor.value}\nMethodName: {obj.raw_name}\n\n','plaintext')
                 clsflags = []
                 if cf.access_flags.get('acc_annotation'):
