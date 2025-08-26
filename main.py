@@ -23,6 +23,8 @@ FORE_PLAINTEXT  = "#cccccc"
 FORE_FUNCTIONS  = "#dcdcaa"
 FORE_JKEYWORDS  = "#b986c0"
 
+JNI_BASE_TYPE = 'VZCBSIJFD'
+
 JAVA_BASE_TYPE = [
     'boolean',
     'byte',
@@ -218,8 +220,63 @@ class TinySRGFile:
             item:list[str,str]
             if item['type'] == 'method' and item['raw'] == obfmethod:
                 return item['srg']
-                
 
+def parse_jtype(sig:str):
+    if len(sig) == 1 and sig in JNI_BASE_TYPE:
+        return sig
+    elif sig.startswith('L') and sig.endswith(';'):
+        return sig[1:-1]
+    else:
+        return ''
+
+def parse_descriptor(sig:str) -> dict[str,str|list[str]]:
+    if '(' in sig:
+        # Method
+        # (paramType,...) returnType
+        index = sig.index(')')
+        params:list[str] = [parse_jtype(p) for p in sig[1:index].split(',')]
+        ret = parse_jtype(sig[index+1:])
+        return {
+            "type":"method",
+            "rettype":ret,
+            "params":params
+        }
+    else:
+        # Field
+        # returnType
+        return {
+            "type":"field",
+            "vartype":parse_jtype(sig)
+        }
+
+def get_type_forge_descriptor(typename:str,file:MappingsFile):
+    if typename and typename in JNI_BASE_TYPE:
+        return typename
+    for cls in file.cls_list:
+        if cls.raw_name == typename:
+            return cls.class_name.replace('.','/')
+    return typename
+
+def get_forge_sig(item:JMethod|JField,file:MappingsFile):
+    if isinstance(item,JMethod):
+        info = parse_descriptor(item.descriptor.value)
+        pts = []
+        for p in info['params']:
+            pt = get_type_forge_descriptor(p,file)
+            if pt and pt not in JNI_BASE_TYPE:
+                pt = f"L{pt};"
+            pts.append(pt)
+        ps = ','.join(pts)
+        rt = get_type_forge_descriptor(info['rettype'],file)
+        if rt not in JNI_BASE_TYPE:
+            rt = f'L{rt};'
+        return f'({ps}){rt}'
+    else:
+        info = parse_descriptor(item.descriptor.value)
+        vt = get_type_forge_descriptor(info['vartype'],file)
+        if vt not in JNI_BASE_TYPE:
+            vt = f'L{vt};'
+        return vt
 
 #region UI
 
@@ -432,8 +489,8 @@ class Frame_ClassList(BaseFrame):
                     if srg_cls:
                         srg_method = self.master.srg_file_obj.findmethod(srg_cls,obj.raw_name)
                         if srg_method:
-                            self.text_selected.insert('end',f'SRGClassName: {srg_cls['srg']}\nSRGFieldName: {srg_method}\n','plaintext')
-                self.text_selected.insert('end',f'Descriptor: {method.descriptor.value}\nMethodName: {obj.raw_name}\n\n','plaintext')
+                            self.text_selected.insert('end',f'SRGClassName: {srg_cls['srg']}\nSRGFieldName: {srg_method}\nForgeDescriptor: {get_forge_sig(method,self.master.map_file_obj)}\n','plaintext')
+                self.text_selected.insert('end',f'Descriptor: {method.descriptor.value}\nMethodName: {obj.raw_name}\n','plaintext')
                 clsflags = []
                 if cf.access_flags.get('acc_annotation'):
                     self.text_selected.insert('end','@interface\n','functions')
@@ -502,8 +559,8 @@ class Frame_ClassList(BaseFrame):
                     if srg_cls:
                         srg_field = self.master.srg_file_obj.findfield(srg_cls,obj.raw_name)
                         if srg_field:
-                            self.text_selected.insert('end',f'SRGClassName: {srg_cls['srg']}\nSRGMethodName: {srg_field}\n','plaintext')
-                self.text_selected.insert('end',f'Descriptor: {field.descriptor.value}\nMethodName: {obj.raw_name}\n\n','plaintext')
+                            self.text_selected.insert('end',f'SRGClassName: {srg_cls['srg']}\nSRGMethodName: {srg_field}\nForgeDescriptor: {get_forge_sig(field,self.master.map_file_obj)}\n','plaintext')
+                self.text_selected.insert('end',f'Descriptor: {field.descriptor.value}\nMethodName: {obj.raw_name}\n','plaintext')
                 clsflags = []
                 if cf.access_flags.get('acc_annotation'):
                     self.text_selected.insert('end','@interface\n','functions')
@@ -596,7 +653,7 @@ class Frame_ClassList(BaseFrame):
         self.lsbox_classlist.selection_set(self.indexes_search_result[self.index_result])
 
     def search_result_down(self):
-        if not self.indexes_lsbox:
+        if not self.indexes_search_result:
             return
         maxindex = len(self.indexes_search_result)-1
         if self.index_result == maxindex:
